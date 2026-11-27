@@ -1,14 +1,27 @@
-# PedagogIA! Memory
+<p align="center">
+  <a href="https://pedagogia.site">
+    <img src="brand/banner.png" alt="PedagogIA! — Posso ensinar uma máquina?" width="720">
+  </a>
+</p>
 
-Memória de longo prazo para agentes de IA — em grafo, orientada a evento, com o
-**porquê na aresta**.
+<p align="center">
+  <a href="https://pedagogia.site"><img alt="Site" src="https://img.shields.io/badge/site-pedagogia.site-E4572E?style=flat-square&labelColor=17141F"></a>
+  <a href="https://www.youtube.com/@pedrorandon4355"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-@pedrorandon4355-E4572E?style=flat-square&labelColor=17141F"></a>
+  <a href="https://github.com/pedbender123/pedagogia"><img alt="GitHub" src="https://img.shields.io/badge/GitHub-pedbender123%2Fpedagogia-E4572E?style=flat-square&labelColor=17141F"></a>
+  <a href="LICENSE"><img alt="Licença" src="https://img.shields.io/badge/licen%C3%A7a-AGPL--3.0-E4572E?style=flat-square&labelColor=17141F"></a>
+</p>
+
+<p align="center"><strong>Memória de longo prazo para agentes de IA.</strong><br>
+Uma afirmação por nó. O porquê na aresta.</p>
 
 A pergunta que abre o projeto: **como saber que um agente aprendeu, e não apenas
 que recuperou contexto?** A v1.0 não responde isso ainda. Ela é o chão: um grafo
 de memória pequeno, simples e honesto, sobre o qual as outras peças serão
 construídas — uma por versão, uma por vídeo.
 
-Site: [pedagogia.site](https://pedagogia.site)
+**Site:** [pedagogia.site](https://pedagogia.site) ·
+**YouTube:** [@pedrorandon4355](https://www.youtube.com/@pedrorandon4355) ·
+**Código:** [pedbender123/pedagogia](https://github.com/pedbender123/pedagogia)
 
 ## O problema que ela ataca
 
@@ -151,7 +164,17 @@ src/pedagogia/server.py    # as ferramentas MCP
 tests/                     # o que a v1.0 promete, testado
 docs/ORIENTADOR.md         # todas as peculiaridades, em uma página
 versoes/v1.0/FICHA.md      # o que entra nesta versão e o roteiro do vídeo
+brand/                     # símbolo, banner e paleta (identidade)
 ```
+
+## Identidade
+
+O símbolo é **uma rede que aprende**: nós e arestas, com um nó aceso no centro —
+a memória em grafo, onde a ligação carrega o porquê. Arquivos, paleta e regra de
+escrita em [`brand/`](brand/README.md).
+
+- Tinta `#17141F` · Papel `#FAF6EF` · Acento coral `#E4572E`
+- **PedagogIA!** sempre com o "IA" em maiúsculo e o coral só nele.
 
 ## Licença
 
@@ -160,5 +183,9 @@ auto-hospedar. Se distribuir uma versão modificada ou oferecer como serviço,
 o código derivado precisa continuar aberto sob a mesma licença.
 
 Para uso empresarial sem as obrigações da AGPL (multi-tenant, SSO, auditoria,
-hospedagem gerenciada), existe licença comercial separada. Contato:
-[WhatsApp](https://wa.me/5511914389212) · pedagogia.site
+hospedagem gerenciada), existe licença comercial separada.
+
+**Onde encontrar:** [site](https://pedagogia.site) ·
+[YouTube](https://www.youtube.com/@pedrorandon4355) ·
+[GitHub](https://github.com/pedbender123/pedagogia) ·
+[WhatsApp](https://wa.me/5511914389212)

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 250">
+  <rect width="860" height="250" fill="#17141F"/>
+  <g transform="translate(52,56)">
+    <rect width="140" height="140" rx="34" fill="#221D2E"/>
+    <g stroke="#FAF6EF" stroke-opacity="0.35" stroke-width="2.5" stroke-linecap="round">
+      <line x1="70" y1="72" x2="38" y2="46"/><line x1="70" y1="72" x2="102" y2="44"/>
+      <line x1="70" y1="72" x2="116" y2="82"/><line x1="70" y1="72" x2="94" y2="112"/>
+      <line x1="70" y1="72" x2="46" y2="110"/><line x1="70" y1="72" x2="30" y2="80"/>
+      <line x1="38" y1="46" x2="102" y2="44"/><line x1="102" y1="44" x2="116" y2="82"/>
+      <line x1="46" y1="110" x2="94" y2="112"/><line x1="38" y1="46" x2="30" y2="80"/>
+    </g>
+    <g fill="#FAF6EF">
+      <circle cx="38" cy="46" r="5.5"/><circle cx="102" cy="44" r="5.5"/>
+      <circle cx="116" cy="82" r="5.5"/><circle cx="94" cy="112" r="5.5"/>
+      <circle cx="46" cy="110" r="5.5"/><circle cx="30" cy="80" r="5.5"/>
+    </g>
+    <circle cx="70" cy="72" r="8.5" fill="#E4572E"/>
+  </g>
+  <text x="230" y="150" font-family="'Helvetica Neue',Arial,sans-serif" font-size="84" letter-spacing="-2"><tspan fill="#FAF6EF" font-weight="600">Pedagog</tspan><tspan fill="#E4572E" font-weight="800">IA</tspan><tspan fill="#FAF6EF" font-weight="800">!</tspan></text>
+  <text x="234" y="196" font-family="'Helvetica Neue',Arial,sans-serif" font-size="22" fill="#FAF6EF" fill-opacity="0.6">Posso ensinar uma máquina?</text>
+</svg>
