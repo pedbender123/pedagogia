@@ -1,0 +1,12 @@
+services:
+  memoria:
+    build: .
+    image: pedagogia-memory:1.0
+    stdin_open: true
+    volumes:
+      - memoria:/data
+    environment:
+      PEDAGOGIA_DB: /data/memoria.db
+
+volumes:
+  memoria:

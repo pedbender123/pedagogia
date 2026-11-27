@@ -1,0 +1,326 @@
+"""O núcleo da memória do PedagogIA.
+
+Uma memória para agentes de IA que guarda **uma afirmação por nó**, liga os nós
+pelo **porquê** e trata o tamanho do nó como decisão de arquitetura — não como
+estilo de escrita. O resto (recuperação, inferência, consolidação) se constrói
+em cima disso.
+
+As quatro decisões que moldam este arquivo:
+
+1. **Nó pequeno é requisito.** Um bloco que junta "aconteceu + decidiu +
+   pesquisou + aprendeu" parece econômico até o dia em que outro episódio ensina
+   mais sobre a mesma coisa. Aí não há onde encaixar: nasce um segundo bloco que
+   repete metade do primeiro. Por isso o teto é verificado na escrita e recusa —
+   não corta em silêncio, porque o corte perde justamente a conclusão.
+2. **A aresta carrega o porquê.** A resposta a "por que decidimos isso" mora na
+   ligação, não no nó. `complementa` é a aresta mais importante: é ela que faz
+   dois acontecimentos desaguarem no mesmo conhecimento.
+3. **`quando` é quando aconteceu**, não quando foi gravado. É o eixo da linha do
+   tempo e o que responde "o que eu estava fazendo em setembro".
+4. **Esquecer é função.** Extração inventa. Sem um jeito de apagar, uma
+   afirmação errada vira folclore com aparência de fato.
+
+A v1.0 é de propósito o degrau mais baixo: SQLite, trigrama, sem embeddings.
+Cada peculiaridade que falta entra numa versão — e num vídeo.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import time
+import unicodedata
+import uuid
+from pathlib import Path
+from typing import Optional
+
+__version__ = "1.0.0"
+
+MAX_TITULO = 90
+MAX_CORPO = 600
+
+TIPOS_NO = ("acontecimento", "conhecimento", "habilidade", "entidade")
+
+TIPOS_ARESTA = ("gerou", "complementa", "contradiz", "sobre", "precisa", "alimenta")
+
+_ESQUEMA = """
+CREATE TABLE IF NOT EXISTS no (
+  id         TEXT PRIMARY KEY,
+  tipo       TEXT NOT NULL,
+  titulo     TEXT NOT NULL,
+  corpo      TEXT NOT NULL DEFAULT '',
+  quando     REAL NOT NULL,
+  criado_em  REAL NOT NULL,
+  origem     TEXT NOT NULL DEFAULT '',
+  autor      TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_no_quando ON no(quando DESC);
+CREATE INDEX IF NOT EXISTS ix_no_tipo   ON no(tipo, quando DESC);
+
+CREATE TABLE IF NOT EXISTS aresta (
+  id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  de     TEXT NOT NULL,
+  para   TEXT NOT NULL,
+  tipo   TEXT NOT NULL,
+  quando REAL NOT NULL,
+  porque TEXT NOT NULL DEFAULT '',
+  UNIQUE(de, para, tipo)
+);
+CREATE INDEX IF NOT EXISTS ix_aresta_de   ON aresta(de);
+CREATE INDEX IF NOT EXISTS ix_aresta_para ON aresta(para);
+"""
+
+_ESQUEMA_BUSCA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS busca
+  USING fts5(id UNINDEXED, texto, tokenize='trigram');
+"""
+
+_iniciados: set[str] = set()
+
+
+class NoGrande(ValueError):
+    """O nó não cabe no padrão compacto — e isso é resposta, não acidente."""
+
+
+def _db_path() -> Path:
+    escolhido = os.environ.get("PEDAGOGIA_DB", "").strip()
+    p = Path(escolhido).expanduser() if escolhido else Path.home() / ".pedagogia" / "memoria.db"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def conectar() -> sqlite3.Connection:
+    p = _db_path()
+    conn = sqlite3.connect(str(p), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    chave = str(p)
+    if chave not in _iniciados:
+        conn.executescript(_ESQUEMA)
+        try:
+            conn.executescript(_ESQUEMA_BUSCA)
+        except sqlite3.OperationalError:
+            pass  # SQLite sem FTS5: a busca cai para LIKE e continua funcionando
+        conn.commit()
+        _iniciados.add(chave)
+    return conn
+
+
+def _agora() -> float:
+    return time.time()
+
+
+def _cortar(texto: str, teto: int) -> str:
+    return re.sub(r"\s+", " ", str(texto or "")).strip()[:teto]
+
+
+def _dobrar(texto: str) -> str:
+    """Minúsculas e sem acento.
+
+    Medido no Petrus: "código" achava 4 nós; "codigo" achava zero. O tokenizador
+    de trigrama ignora maiúscula, mas não dobra acento — e as pessoas escrevem
+    sem acento o tempo todo. Memória que só responde a quem digita o til parece
+    vazia.
+    """
+    return "".join(c for c in unicodedata.normalize("NFD", str(texto).lower())
+                   if unicodedata.category(c) != "Mn")
+
+
+def _indexar(conn: sqlite3.Connection, no_id: str, texto: str) -> None:
+    try:
+        conn.execute("DELETE FROM busca WHERE id=?", (no_id,))
+        conn.execute("INSERT INTO busca (id, texto) VALUES (?,?)", (no_id, _dobrar(texto)))
+    except sqlite3.OperationalError:
+        pass
+
+
+# ── Escrita ──────────────────────────────────────────────────────────────────
+
+def anotar(tipo: str, titulo: str, corpo: str = "", *, quando: Optional[float] = None,
+           origem: str = "", autor: str = "agente", estrito: bool = True) -> dict:
+    """Grava UM nó. Se a frase precisa de "e" para ser descrita, são dois nós."""
+    tipo = str(tipo or "").strip().lower()
+    if tipo not in TIPOS_NO:
+        raise ValueError(f"tipo desconhecido: {tipo!r}. Use um de {', '.join(TIPOS_NO)}.")
+
+    t = re.sub(r"\s+", " ", str(titulo or "")).strip()
+    c = str(corpo or "").strip()
+    if not t:
+        raise ValueError("Todo nó precisa de título — é o que a busca lê.")
+    if estrito and len(t) > MAX_TITULO:
+        raise NoGrande(f"O título tem {len(t)} caracteres e o teto é {MAX_TITULO}. "
+                       "Encurte, ou o resto vai no corpo.")
+    if estrito and len(c) > MAX_CORPO:
+        raise NoGrande(f"O corpo tem {len(c)} caracteres e o teto é {MAX_CORPO}. "
+                       "Isto quase sempre quer dizer que são vários nós num só — divida.")
+
+    no = {
+        "id": uuid.uuid4().hex[:12],
+        "tipo": tipo,
+        "titulo": _cortar(t, MAX_TITULO),
+        "corpo": c[:MAX_CORPO],
+        "quando": float(quando if quando is not None else _agora()),
+        "criado_em": _agora(),
+        "origem": str(origem or "")[:300],
+        "autor": str(autor or "")[:40],
+    }
+    conn = conectar()
+    conn.execute(
+        "INSERT INTO no (id,tipo,titulo,corpo,quando,criado_em,origem,autor) "
+        "VALUES (:id,:tipo,:titulo,:corpo,:quando,:criado_em,:origem,:autor)", no)
+    _indexar(conn, no["id"], f"{no['titulo']} {no['corpo']}")
+    conn.commit()
+    conn.close()
+    return no
+
+
+def ligar(de: str, para: str, tipo: str, porque: str = "") -> dict:
+    """Liga dois nós. É esta chamada que faz da memória um grafo."""
+    tipo = str(tipo or "").strip().lower()
+    if tipo not in TIPOS_ARESTA:
+        raise ValueError(f"aresta desconhecida: {tipo!r}. Use {', '.join(TIPOS_ARESTA)}.")
+    conn = conectar()
+    for lado, quem in (("de", de), ("para", para)):
+        if not conn.execute("SELECT 1 FROM no WHERE id=?", (quem,)).fetchone():
+            conn.close()
+            raise ValueError(f"o nó {lado}={quem!r} não existe no grafo")
+    conn.execute(
+        "INSERT INTO aresta (de,para,tipo,quando,porque) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(de,para,tipo) DO UPDATE SET porque=excluded.porque",
+        (de, para, tipo, _agora(), str(porque or "")[:300]))
+    conn.commit()
+    conn.close()
+    return {"de": de, "para": para, "tipo": tipo}
+
+
+def esquecer(no_id: str) -> bool:
+    """Apaga o nó e o que o prende. Extração inventa; poder tirar evita folclore."""
+    conn = conectar()
+    n = conn.execute("DELETE FROM no WHERE id=?", (no_id,)).rowcount
+    conn.execute("DELETE FROM aresta WHERE de=? OR para=?", (no_id, no_id))
+    try:
+        conn.execute("DELETE FROM busca WHERE id=?", (no_id,))
+    except sqlite3.OperationalError:
+        pass
+    conn.commit()
+    conn.close()
+    return n > 0
+
+
+# ── Leitura ──────────────────────────────────────────────────────────────────
+
+def _linhas(rows) -> list[dict]:
+    return [dict(r) for r in rows]
+
+
+def linha_do_tempo(de: Optional[float] = None, ate: Optional[float] = None,
+                   tipo: str = "", limite: int = 100) -> list[dict]:
+    """O que aconteceu, do mais recente para o mais antigo."""
+    onde, args = ["1=1"], []
+    if de:
+        onde.append("quando >= ?"); args.append(float(de))
+    if ate:
+        onde.append("quando <= ?"); args.append(float(ate))
+    if tipo:
+        onde.append("tipo = ?"); args.append(tipo)
+    conn = conectar()
+    r = conn.execute(
+        f"SELECT * FROM no WHERE {' AND '.join(onde)} ORDER BY quando DESC LIMIT ?",
+        (*args, int(limite))).fetchall()
+    conn.close()
+    return _linhas(r)
+
+
+def _match(conn: sqlite3.Connection, pedaco: str) -> list[str]:
+    # Entre aspas porque o trigrama casa substring literal, e um ponto ou hífen
+    # solto vira sintaxe do FTS5 — `index.css` daria erro em vez de resultado.
+    aspas = '"' + pedaco.replace('"', '""') + '"'
+    return [r["id"] for r in conn.execute(
+        "SELECT id FROM busca WHERE busca MATCH ?", (aspas,))]
+
+
+def buscar(termo: str, limite: int = 40) -> list[dict]:
+    """Busca tolerante: sem acento acha com acento, e pergunta em linguagem
+    natural acha — a frase inteira é tentada primeiro; não achando, cada palavra
+    de 3 letras ou mais conta ponto, e nó que bate mais palavras sobe.
+    """
+    termo = str(termo or "").strip()
+    if not termo:
+        return []
+    conn = conectar()
+    achados: list[dict] = []
+    try:
+        dobrado = _dobrar(termo)
+        ids = _match(conn, dobrado)
+        pontos: dict[str, int] = {i: 99 for i in ids}  # frase inteira: o topo
+
+        if len(pontos) < limite:
+            total = conn.execute("SELECT COUNT(*) n FROM no").fetchone()["n"]
+            # Palavra que aparece em boa parte do grafo não distingue nada — e
+            # numa pergunta em português metade das palavras é assim ("dos",
+            # "com", "que"). O próprio grafo decide: bateu em mais de 1/3, é ruído.
+            ruido = max(3, total // 3)
+            palavras = {p for p in re.split(r"[^0-9a-z._/-]+", dobrado) if len(p) >= 3}
+            for p in palavras:
+                achou = _match(conn, p)
+                if len(achou) > ruido:
+                    continue
+                for i in achou:
+                    pontos[i] = pontos.get(i, 0) + 1
+
+        ordem = sorted(pontos, key=lambda i: -pontos[i])[:int(limite)]
+        if ordem:
+            marcas = {i: k for k, i in enumerate(ordem)}
+            r = conn.execute(
+                f"SELECT * FROM no WHERE id IN ({','.join('?' * len(ordem))})", ordem)
+            achados = sorted(_linhas(r), key=lambda n: marcas[n["id"]])
+    except sqlite3.OperationalError:
+        pass
+    if not achados:
+        alvo = f"%{termo}%"
+        achados = _linhas(conn.execute(
+            "SELECT * FROM no WHERE titulo LIKE ? OR corpo LIKE ? "
+            "ORDER BY quando DESC LIMIT ?", (alvo, alvo, int(limite))).fetchall())
+    conn.close()
+    return achados
+
+
+def ler(no_id: str) -> Optional[dict]:
+    """O nó com os vizinhos. É o que responde "por que decidimos isso" — a
+    resposta mora na aresta, não no nó."""
+    conn = conectar()
+    r = conn.execute("SELECT * FROM no WHERE id=?", (no_id,)).fetchone()
+    if not r:
+        conn.close()
+        return None
+    no = dict(r)
+    saindo = conn.execute(
+        "SELECT a.tipo, a.porque, n.id, n.titulo, n.tipo AS no_tipo, n.quando "
+        "FROM aresta a JOIN no n ON n.id=a.para WHERE a.de=?", (no_id,)).fetchall()
+    entrando = conn.execute(
+        "SELECT a.tipo, a.porque, n.id, n.titulo, n.tipo AS no_tipo, n.quando "
+        "FROM aresta a JOIN no n ON n.id=a.de WHERE a.para=?", (no_id,)).fetchall()
+    conn.close()
+    no["saindo"] = _linhas(saindo)
+    no["entrando"] = _linhas(entrando)
+    no["sustentado_por"] = sum(
+        1 for e in no["entrando"] if e["tipo"] in ("gerou", "complementa"))
+    return no
+
+
+def resumo() -> dict:
+    conn = conectar()
+    por_tipo = {r["tipo"]: r["n"] for r in conn.execute(
+        "SELECT tipo, COUNT(*) n FROM no GROUP BY tipo")}
+    arestas = conn.execute("SELECT COUNT(*) n FROM aresta").fetchone()["n"]
+    extremos = conn.execute("SELECT MIN(quando) a, MAX(quando) b FROM no").fetchone()
+    conn.close()
+    return {
+        "por_tipo": por_tipo,
+        "nos": sum(por_tipo.values()),
+        "arestas": arestas,
+        "primeiro": extremos["a"],
+        "ultimo": extremos["b"],
+        "teto_titulo": MAX_TITULO,
+        "teto_corpo": MAX_CORPO,
+    }
