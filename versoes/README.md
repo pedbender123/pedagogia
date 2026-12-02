@@ -14,7 +14,7 @@ onde ela veio, quais referências a sustentam e o que mudou de medível.
 | — | Injeção automática no começo da sessão | a definir |
 | — | Protocolo de avaliação: provar que aprendeu | a definir |
 
-As versões **v1.1 em diante** abrem a série **Testes & Fix**: cada uma nasce de
+As versões **v1.1–v1.3** abrem a série **Testes & Fix**: cada uma nasce de
 um teste que reproduz um defeito medido no grafo. O vídeo curto vem depois da
 correção; a ficha guarda o problema, o teste e o resultado.
 
