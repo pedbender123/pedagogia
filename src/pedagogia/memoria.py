@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 
 MAX_TITULO = 90
 MAX_CORPO = 600
@@ -413,17 +413,98 @@ def ler(no_id: str) -> Optional[dict]:
     return no
 
 
+def _contar_soltos(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) n FROM no WHERE id NOT IN (SELECT de FROM aresta) "
+        "AND id NOT IN (SELECT para FROM aresta)").fetchone()["n"]
+
+
+def saude() -> dict:
+    """O grafo está saudável? Nós soltos, duplicatas e tamanho.
+
+    A v1.0 não mostrava isso: 70% do grafo podia estar solto e o resumo dizia
+    apenas "69 nós, 16 arestas".
+    """
+    conn = conectar()
+    total = conn.execute("SELECT COUNT(*) n FROM no").fetchone()["n"]
+    arestas = conn.execute("SELECT COUNT(*) n FROM aresta").fetchone()["n"]
+    soltos = _contar_soltos(conn)
+    grupos: dict[tuple[str, str], list[dict]] = {}
+    for r in conn.execute("SELECT id, tipo, titulo FROM no ORDER BY quando"):
+        grupos.setdefault((r["tipo"], _chave(r["titulo"])), []).append(dict(r))
+    conn.close()
+    duplicatas = [
+        {
+            "tipo": tipo,
+            "chave": chave,
+            "quantos": len(itens),
+            "ids": [i["id"] for i in itens],
+            "titulos": [i["titulo"] for i in itens],
+        }
+        for (tipo, chave), itens in grupos.items() if len(itens) > 1
+    ]
+    duplicatas.sort(key=lambda g: -g["quantos"])
+    return {"nos": total, "arestas": arestas, "soltos": soltos,
+            "duplicatas": duplicatas}
+
+
+def consolidar(limite: int = 0) -> dict:
+    """Liga nós soltos a entidades que o texto menciona explicitamente.
+
+    Não inventa vínculo: só liga quando o título da entidade aparece como
+    palavra ou frase no nó. Se dois nomes casam, vence o mais específico
+    ("Pedro Bender" em vez de "Pedro"). `limite` = máximo de ligações; 0 = todas.
+    """
+    conn = conectar()
+    entidades = [
+        (r["id"], _chave(r["titulo"]), r["titulo"])
+        for r in conn.execute("SELECT id, titulo FROM no WHERE tipo='entidade'")
+        if _chave(r["titulo"])
+    ]
+    soltos = conn.execute(
+        "SELECT * FROM no WHERE id NOT IN (SELECT de FROM aresta) "
+        "AND id NOT IN (SELECT para FROM aresta) ORDER BY quando").fetchall()
+    ligados = []
+    for n in soltos:
+        if limite and len(ligados) >= int(limite):
+            break
+        if n["tipo"] == "entidade":
+            continue
+        texto = _chave(f"{n['titulo']} {n['corpo']}")
+        melhor = None
+        for eid, ek, etitulo in entidades:
+            if len(ek) < 2:
+                continue
+            if re.search(r"(?<![0-9a-z])" + re.escape(ek) + r"(?![0-9a-z])", texto):
+                if melhor is None or len(ek) > len(melhor[1]):
+                    melhor = (eid, ek, etitulo)
+        if not melhor:
+            continue
+        conn.execute(
+            "INSERT INTO aresta (de,para,tipo,quando,porque) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(de,para,tipo) DO NOTHING",
+            (n["id"], melhor[0], "sobre", _agora(), "menção explícita no texto"))
+        ligados.append({"no": n["id"], "titulo": n["titulo"],
+                        "entidade": melhor[0], "entidade_titulo": melhor[2]})
+    conn.commit()
+    restantes = _contar_soltos(conn)
+    conn.close()
+    return {"ligados": len(ligados), "restantes": restantes, "detalhes": ligados}
+
+
 def resumo() -> dict:
     conn = conectar()
     por_tipo = {r["tipo"]: r["n"] for r in conn.execute(
         "SELECT tipo, COUNT(*) n FROM no GROUP BY tipo")}
     arestas = conn.execute("SELECT COUNT(*) n FROM aresta").fetchone()["n"]
+    soltos = _contar_soltos(conn)
     extremos = conn.execute("SELECT MIN(quando) a, MAX(quando) b FROM no").fetchone()
     conn.close()
     return {
         "por_tipo": por_tipo,
         "nos": sum(por_tipo.values()),
         "arestas": arestas,
+        "soltos": soltos,
         "primeiro": extremos["a"],
         "ultimo": extremos["b"],
         "teto_titulo": MAX_TITULO,

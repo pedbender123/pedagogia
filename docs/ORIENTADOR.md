@@ -29,8 +29,8 @@ ser diferente de um banco de anotações.
   outro formato: ela recusa, e é isso. O degrau de skill vem depois.
 - **Vetores e busca por sentido.** Uma versão futura soma o vetor ao trigrama. Sem ele,
   "aumentar verba" não acha "escalar a campanha".
-- **Consolidação e esquecimento com meia-vida.** Uma versão futura. Hoje o grafo só cresce;
-  decaimento é o próximo degrau.
+- **Consolidação e esquecimento com meia-vida.** A v1.3 liga soltos por menção
+  explícita; decaimento é uma versão futura. Hoje o grafo só cresce.
 - **Injeção automática no começo da sessão.** No Petrus, o que a memória sabe
   entra no prompt sem o modelo pedir. Aqui o agente consulta por ferramenta.
 - **Protocolo de avaliação.** "Aprendeu" exige medida, ablação e proveniência.

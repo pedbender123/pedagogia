@@ -8,6 +8,7 @@ onde ela veio, quais referências a sustentam e o que mudou de medível.
 | [v1.0](v1.0/FICHA.md) | O grafo mínimo: uma afirmação por nó, o porquê na aresta | lançada |
 | [v1.1](v1.1/FICHA.md) | Identidade canônica: entidade não duplica; `fundir` | corrigida; vídeo depois |
 | [v1.2](v1.2/FICHA.md) | Busca curta: 2 letras não devolvem o grafo | corrigida; vídeo depois |
+| [v1.3](v1.3/FICHA.md) | Nós soltos: saúde do grafo e consolidação por menção | corrigida; vídeo depois |
 | — | Busca por sentido (vetor somado ao trigrama) | a definir |
 | — | Consolidação e esquecimento com meia-vida | a definir |
 | — | Injeção automática no começo da sessão | a definir |

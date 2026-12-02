@@ -1,4 +1,4 @@
-"""Servidor MCP da memória do PedagogIA (v1.2).
+"""Servidor MCP da memória do PedagogIA (v1.3).
 
 Fala stdio. Encaixa em Claude Desktop, Cursor, Codex ou qualquer cliente MCP:
 o agente ganha uma memória que guarda o porquê e recupera o que importa.
@@ -31,6 +31,8 @@ Como usar:
    Título até 90 caracteres, corpo até 600: passou, a chamada é recusada.
 6. `entidade` tem identidade canônica: "Pedro", "pedro" e "PÉDRO" são o mesmo
    nó. Duplicata antiga se resolve com `memoria_fundir`.
+7. Nó solto não vira memória, vira lista. `memoria_saude` mostra os soltos;
+   `memoria_consolidar` liga os que mencionam uma entidade pelo nome.
 """
 
 mcp = MCPServer("PedagogIA Memory", instructions=INSTRUCOES,
@@ -205,13 +207,57 @@ def memoria_fundir(fica: str, sai: str) -> str:
 
 
 @mcp.tool()
+def memoria_saude() -> str:
+    """O grafo está saudável? Mostra nós soltos e duplicatas.
+
+    "Nó solto" é o que não tem nenhuma aresta: foi anotado, mas não se liga a
+    nada. Se a maior parte do grafo está solta, a memória é uma lista.
+    """
+    s = memoria.saude()
+    pct = (100 * s["soltos"] // s["nos"]) if s["nos"] else 0
+    linhas = [
+        f"[OK] Saúde do grafo (v{memoria.__version__})",
+        f"- nós: {s['nos']} · arestas: {s['arestas']}",
+        f"- soltos: {s['soltos']} ({pct}%)",
+    ]
+    if s["duplicatas"]:
+        linhas.append(f"- duplicatas: {len(s['duplicatas'])} grupo(s)")
+        for g in s["duplicatas"][:10]:
+            linhas.append(f"  - {g['tipo']} \"{g['chave']}\": {g['quantos']} nós")
+    else:
+        linhas.append("- duplicatas: nenhuma")
+    if s["soltos"]:
+        linhas.append("Use `memoria_consolidar` para ligar os que mencionam uma entidade.")
+    return "\n".join(linhas)
+
+
+@mcp.tool()
+def memoria_consolidar(limite: int = 0) -> str:
+    """Liga nós soltos a entidades que o texto menciona explicitamente.
+
+    Não inventa vínculo: só liga quando o título da entidade aparece como
+    palavra ou frase no texto do nó. Se dois nomes casam, vence o mais
+    específico ("Pedro Bender" em vez de "Pedro"). `limite` = máximo de
+    ligações; 0 = todas.
+    """
+    r = memoria.consolidar(limite)
+    if not r["ligados"]:
+        return f"[OK] Nenhum vínculo novo. Ainda há {r['restantes']} nó(s) solto(s)."
+    linhas = [f"[OK] {r['ligados']} nó(s) ligado(s) por menção explícita:"]
+    for d in r["detalhes"][:10]:
+        linhas.append(f"- `{d['no']}` {d['titulo']} → {d['entidade_titulo']}")
+    linhas.append(f"Ainda há {r['restantes']} nó(s) solto(s).")
+    return "\n".join(linhas)
+
+
+@mcp.tool()
 def memoria_resumo() -> str:
     """O tamanho do grafo: nós por tipo, arestas, período e tetos."""
     r = memoria.resumo()
     tipos = ", ".join(f"{k}: {v}" for k, v in sorted(r["por_tipo"].items())) or "vazio"
     return (f"[OK] Memória PedagogIA v{memoria.__version__}\n"
             f"- nós: {r['nos']} ({tipos})\n"
-            f"- arestas: {r['arestas']}\n"
+            f"- arestas: {r['arestas']} · soltos: {r['soltos']}\n"
             f"- período: {_data(r['primeiro'])} a {_data(r['ultimo'])}\n"
             f"- tetos: título {r['teto_titulo']}, corpo {r['teto_corpo']}")
 
