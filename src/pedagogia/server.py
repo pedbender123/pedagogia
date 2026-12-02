@@ -1,4 +1,4 @@
-"""Servidor MCP da memória do PedagogIA (v1.0).
+"""Servidor MCP da memória do PedagogIA (v1.1).
 
 Fala stdio. Encaixa em Claude Desktop, Cursor, Codex ou qualquer cliente MCP:
 o agente ganha uma memória que guarda o porquê e recupera o que importa.
@@ -29,6 +29,8 @@ Como usar:
    `complementa` em vez de criar outro nó parecido.
 5. Uma afirmação por nó. Se a frase precisa de "e" para ser descrita, são dois.
    Título até 90 caracteres, corpo até 600: passou, a chamada é recusada.
+6. `entidade` tem identidade canônica: "Pedro", "pedro" e "PÉDRO" são o mesmo
+   nó. Duplicata antiga se resolve com `memoria_fundir`.
 """
 
 mcp = MCPServer("PedagogIA Memory", instructions=INSTRUCOES,
@@ -83,6 +85,9 @@ def memoria_anotar(tipo: str, titulo: str, corpo: str = "",
         return f"[RECUSADO] {e}"
     except ValueError as e:
         return f"[ERRO] {e}"
+    if n.get("criado") is False:
+        return (f"[OK] Já existia `{n['id']}` [{n['tipo']}] {n['titulo']} — usei esse nó.\n"
+                "Ligue o que acabou de aprender a ele com `memoria_ligar`.")
     return (f"[OK] Anotado `{n['id']}` [{n['tipo']}] {n['titulo']}\n"
             "Agora ligue este nó ao que ele tem a ver, com `memoria_ligar`.")
 
@@ -182,6 +187,21 @@ def memoria_esquecer(no_id: str) -> str:
     if memoria.esquecer(no_id):
         return f"[OK] Nó `{no_id}` esquecido."
     return f"[ERRO] Não há nó `{no_id}` na memória."
+
+
+@mcp.tool()
+def memoria_fundir(fica: str, sai: str) -> str:
+    """Funde dois nós duplicados. As arestas do que sai passam para o que fica.
+
+    Use quando o grafo já tem o mesmo Pedro, projeto ou fato em dois nós. O
+    título do que saiu vira apelido no corpo, para a busca continuar achando.
+    """
+    try:
+        r = memoria.fundir(fica, sai)
+    except ValueError as e:
+        return f"[ERRO] {e}"
+    return (f"[OK] `{r['sai']}` fundido em `{r['fica']}`. "
+            f"Arestas movidas: {r['movidas']}, conflitos: {r['conflitos']}, laços: {r['lacos']}.")
 
 
 @mcp.tool()

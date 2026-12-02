@@ -70,7 +70,7 @@ A v1.0 é a parte limpa e genérica desse núcleo; o que era específico do Petr
 - **Aprendizagem significativa** — Ausubel. Conhecimento novo precisa ancorar
   no que já existe: é a lógica de `complementa`.
 - **Esquecimento e retenção** — Ebbinghaus; prática espaçada e recuperação —
-  Bjork; Roediger & Karpicke. Base para a v1.2 (meia-vida).
+  Bjork; Roediger & Karpicke. Base para uma versão futura (meia-vida).
 - **Chunking e carga cognitiva** — Miller (1956); Sweller. Por que nó pequeno,
   e não bloco.
 - **Perfil epistemológico e conceitual** — Bachelard; Mortimer. A ideia de que

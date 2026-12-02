@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 MAX_TITULO = 90
 MAX_CORPO = 600
@@ -134,6 +134,22 @@ def _indexar(conn: sqlite3.Connection, no_id: str, texto: str) -> None:
         pass
 
 
+def _chave(texto: str) -> str:
+    """Identidade canônica: minúscula, sem acento, espaço colapsado.
+
+    "Pedro", "pedro" e "PÉDRO" são a mesma entidade. O grafo não adivinha
+    apelidos ("Pedro Bender") — para isso existe `fundir`.
+    """
+    return re.sub(r"\s+", " ", _dobrar(texto)).strip()
+
+
+def _entidade_existente(conn: sqlite3.Connection, chave: str) -> Optional[dict]:
+    for r in conn.execute("SELECT * FROM no WHERE tipo='entidade'"):
+        if _chave(r["titulo"]) == chave:
+            return dict(r)
+    return None
+
+
 # ── Escrita ──────────────────────────────────────────────────────────────────
 
 def anotar(tipo: str, titulo: str, corpo: str = "", *, quando: Optional[float] = None,
@@ -154,6 +170,15 @@ def anotar(tipo: str, titulo: str, corpo: str = "", *, quando: Optional[float] =
         raise NoGrande(f"O corpo tem {len(c)} caracteres e o teto é {MAX_CORPO}. "
                        "Isto quase sempre quer dizer que são vários nós num só — divida.")
 
+    conn = conectar()
+    conn.execute("BEGIN IMMEDIATE")
+    if tipo == "entidade":
+        existente = _entidade_existente(conn, _chave(t))
+        if existente:
+            conn.close()
+            existente["criado"] = False
+            return existente
+
     no = {
         "id": uuid.uuid4().hex[:12],
         "tipo": tipo,
@@ -164,13 +189,13 @@ def anotar(tipo: str, titulo: str, corpo: str = "", *, quando: Optional[float] =
         "origem": str(origem or "")[:300],
         "autor": str(autor or "")[:40],
     }
-    conn = conectar()
     conn.execute(
         "INSERT INTO no (id,tipo,titulo,corpo,quando,criado_em,origem,autor) "
         "VALUES (:id,:tipo,:titulo,:corpo,:quando,:criado_em,:origem,:autor)", no)
     _indexar(conn, no["id"], f"{no['titulo']} {no['corpo']}")
     conn.commit()
     conn.close()
+    no["criado"] = True
     return no
 
 
@@ -205,6 +230,68 @@ def esquecer(no_id: str) -> bool:
     conn.commit()
     conn.close()
     return n > 0
+
+
+def _mover_aresta(conn: sqlite3.Connection, de: str, para: str, tipo: str,
+                  quando: float, porque: str) -> str:
+    if de == para:
+        return "laco"
+    existente = conn.execute(
+        "SELECT porque FROM aresta WHERE de=? AND para=? AND tipo=?",
+        (de, para, tipo)).fetchone()
+    if existente:
+        if not existente["porque"] and porque:
+            conn.execute(
+                "UPDATE aresta SET porque=? WHERE de=? AND para=? AND tipo=?",
+                (porque, de, para, tipo))
+        return "conflito"
+    conn.execute(
+        "INSERT INTO aresta (de,para,tipo,quando,porque) VALUES (?,?,?,?,?)",
+        (de, para, tipo, quando, porque))
+    return "movida"
+
+
+def fundir(fica: str, sai: str) -> dict:
+    """Funde dois nós: as arestas do que sai passam para o que fica.
+
+    A escrita nova já não cria entidade repetida, mas o grafo antigo pode ter
+    duplicatas. `fundir` move as ligações, guarda o título do que saiu como
+    apelido no corpo (para a busca continuar achando) e apaga o nó.
+    """
+    if fica == sai:
+        raise ValueError("fundir exige dois nós diferentes.")
+    conn = conectar()
+    for quem in (fica, sai):
+        if not conn.execute("SELECT 1 FROM no WHERE id=?", (quem,)).fetchone():
+            conn.close()
+            raise ValueError(f"o nó {quem!r} não existe no grafo")
+
+    contagem = {"movidas": 0, "conflitos": 0, "lacos": 0}
+    for r in conn.execute(
+        "SELECT de,para,tipo,quando,porque FROM aresta WHERE de=? OR para=?",
+        (sai, sai)).fetchall():
+        de = fica if r["de"] == sai else r["de"]
+        para = fica if r["para"] == sai else r["para"]
+        estado = _mover_aresta(conn, de, para, r["tipo"], r["quando"], r["porque"])
+        contagem["movidas" if estado == "movida" else
+                 "conflitos" if estado == "conflito" else "lacos"] += 1
+
+    alvo = conn.execute("SELECT titulo, corpo FROM no WHERE id=?", (fica,)).fetchone()
+    origem = conn.execute("SELECT titulo FROM no WHERE id=?", (sai,)).fetchone()
+    if _chave(origem["titulo"]) not in _chave(f"{alvo['titulo']} {alvo['corpo']}"):
+        corpo = (alvo["corpo"] + f" · também: {origem['titulo']}").strip(" ·")[:MAX_CORPO]
+        conn.execute("UPDATE no SET corpo=? WHERE id=?", (corpo, fica))
+        _indexar(conn, fica, f"{alvo['titulo']} {corpo}")
+
+    conn.execute("DELETE FROM aresta WHERE de=? OR para=?", (sai, sai))
+    conn.execute("DELETE FROM no WHERE id=?", (sai,))
+    try:
+        conn.execute("DELETE FROM busca WHERE id=?", (sai,))
+    except sqlite3.OperationalError:
+        pass
+    conn.commit()
+    conn.close()
+    return {"fica": fica, "sai": sai, **contagem}
 
 
 # ── Leitura ──────────────────────────────────────────────────────────────────

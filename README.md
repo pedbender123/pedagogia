@@ -66,12 +66,21 @@ perde justamente a conclusão.
 | SQLite, sem serviço externo | ✅ |
 | MCP por stdio | ✅ |
 | Docker | ✅ |
-| Busca por sentido (vetores) | ❌ v1.1 |
-| Consolidação e esquecimento com meia-vida | ❌ v1.2 |
+| Busca por sentido (vetores) | ❌ depois |
+| Consolidação e esquecimento com meia-vida | ❌ depois |
 | Protocolo de avaliação (aprendeu?) | ❌ depois |
 
 A lista acima é de propósito. O valor não está no degrau 1; está no que vem
 depois — e cada degrau tem um vídeo explicando de onde veio.
+
+## Correções — série Testes & Fix
+
+Cada correção nasce de um teste que reproduz um defeito medido no grafo. O
+vídeo curto vem depois; a ficha guarda o problema, o teste e o resultado.
+
+| Correção | Estado |
+|---|---|
+| [v1.1 — Identidade canônica](versoes/v1.1/FICHA.md) | ✅ |
 
 ## Instalar
 
