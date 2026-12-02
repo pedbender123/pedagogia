@@ -81,6 +81,7 @@ vídeo curto vem depois; a ficha guarda o problema, o teste e o resultado.
 | Correção | Estado |
 |---|---|
 | [v1.1 — Identidade canônica](versoes/v1.1/FICHA.md) | ✅ |
+| [v1.2 — Busca curta](versoes/v1.2/FICHA.md) | ✅ |
 
 ## Instalar
 

@@ -35,7 +35,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 MAX_TITULO = 90
 MAX_CORPO = 600
@@ -74,6 +74,8 @@ CREATE INDEX IF NOT EXISTS ix_aresta_para ON aresta(para);
 _ESQUEMA_BUSCA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS busca
   USING fts5(id UNINDEXED, texto, tokenize='trigram');
+CREATE VIRTUAL TABLE IF NOT EXISTS busca_palavra
+  USING fts5(id UNINDEXED, texto, tokenize='unicode61 remove_diacritics 2');
 """
 
 _iniciados: set[str] = set()
@@ -99,6 +101,14 @@ def conectar() -> sqlite3.Connection:
         conn.executescript(_ESQUEMA)
         try:
             conn.executescript(_ESQUEMA_BUSCA)
+            # Grafo antigo não tem o índice de palavra: reconstrói quando as
+            # contagens divergem (a criação nova já escreve nos dois).
+            n_busca = conn.execute("SELECT COUNT(*) FROM busca").fetchone()[0]
+            n_palavra = conn.execute("SELECT COUNT(*) FROM busca_palavra").fetchone()[0]
+            if n_busca != n_palavra:
+                conn.execute("DELETE FROM busca_palavra")
+                conn.execute("INSERT INTO busca_palavra (id, texto) "
+                             "SELECT id, texto FROM busca")
         except sqlite3.OperationalError:
             pass  # SQLite sem FTS5: a busca cai para LIKE e continua funcionando
         conn.commit()
@@ -127,11 +137,22 @@ def _dobrar(texto: str) -> str:
 
 
 def _indexar(conn: sqlite3.Connection, no_id: str, texto: str) -> None:
-    try:
-        conn.execute("DELETE FROM busca WHERE id=?", (no_id,))
-        conn.execute("INSERT INTO busca (id, texto) VALUES (?,?)", (no_id, _dobrar(texto)))
-    except sqlite3.OperationalError:
-        pass
+    dobrado = _dobrar(texto)
+    for tabela in ("busca", "busca_palavra"):
+        try:
+            conn.execute(f"DELETE FROM {tabela} WHERE id=?", (no_id,))
+            conn.execute(f"INSERT INTO {tabela} (id, texto) VALUES (?,?)",
+                         (no_id, dobrado))
+        except sqlite3.OperationalError:
+            pass
+
+
+def _esquecer_indice(conn: sqlite3.Connection, no_id: str) -> None:
+    for tabela in ("busca", "busca_palavra"):
+        try:
+            conn.execute(f"DELETE FROM {tabela} WHERE id=?", (no_id,))
+        except sqlite3.OperationalError:
+            pass
 
 
 def _chave(texto: str) -> str:
@@ -223,10 +244,7 @@ def esquecer(no_id: str) -> bool:
     conn = conectar()
     n = conn.execute("DELETE FROM no WHERE id=?", (no_id,)).rowcount
     conn.execute("DELETE FROM aresta WHERE de=? OR para=?", (no_id, no_id))
-    try:
-        conn.execute("DELETE FROM busca WHERE id=?", (no_id,))
-    except sqlite3.OperationalError:
-        pass
+    _esquecer_indice(conn, no_id)
     conn.commit()
     conn.close()
     return n > 0
@@ -285,10 +303,7 @@ def fundir(fica: str, sai: str) -> dict:
 
     conn.execute("DELETE FROM aresta WHERE de=? OR para=?", (sai, sai))
     conn.execute("DELETE FROM no WHERE id=?", (sai,))
-    try:
-        conn.execute("DELETE FROM busca WHERE id=?", (sai,))
-    except sqlite3.OperationalError:
-        pass
+    _esquecer_indice(conn, sai)
     conn.commit()
     conn.close()
     return {"fica": fica, "sai": sai, **contagem}
@@ -319,11 +334,12 @@ def linha_do_tempo(de: Optional[float] = None, ate: Optional[float] = None,
 
 
 def _match(conn: sqlite3.Connection, pedaco: str) -> list[str]:
-    # Entre aspas porque o trigrama casa substring literal, e um ponto ou hífen
-    # solto vira sintaxe do FTS5 — `index.css` daria erro em vez de resultado.
+    # Trigrama para 3+ letras (substring). Para 2 letras, o trigrama não indexa:
+    # o índice de palavras casa o token, sem trazer "memória" para "IA".
+    tabela = "busca" if len(pedaco) >= 3 else "busca_palavra"
     aspas = '"' + pedaco.replace('"', '""') + '"'
     return [r["id"] for r in conn.execute(
-        "SELECT id FROM busca WHERE busca MATCH ?", (aspas,))]
+        f"SELECT id FROM {tabela} WHERE {tabela} MATCH ?", (aspas,))]
 
 
 def buscar(termo: str, limite: int = 40) -> list[dict]:
@@ -336,9 +352,11 @@ def buscar(termo: str, limite: int = 40) -> list[dict]:
         return []
     conn = conectar()
     achados: list[dict] = []
+    usou_indice = False
     try:
         dobrado = _dobrar(termo)
         ids = _match(conn, dobrado)
+        usou_indice = True
         pontos: dict[str, int] = {i: 99 for i in ids}  # frase inteira: o topo
 
         if len(pontos) < limite:
@@ -347,7 +365,7 @@ def buscar(termo: str, limite: int = 40) -> list[dict]:
             # numa pergunta em português metade das palavras é assim ("dos",
             # "com", "que"). O próprio grafo decide: bateu em mais de 1/3, é ruído.
             ruido = max(3, total // 3)
-            palavras = {p for p in re.split(r"[^0-9a-z._/-]+", dobrado) if len(p) >= 3}
+            palavras = {p for p in re.split(r"[^0-9a-z._/-]+", dobrado) if len(p) >= 2}
             for p in palavras:
                 achou = _match(conn, p)
                 if len(achou) > ruido:
@@ -363,7 +381,7 @@ def buscar(termo: str, limite: int = 40) -> list[dict]:
             achados = sorted(_linhas(r), key=lambda n: marcas[n["id"]])
     except sqlite3.OperationalError:
         pass
-    if not achados:
+    if not achados and not usou_indice:
         alvo = f"%{termo}%"
         achados = _linhas(conn.execute(
             "SELECT * FROM no WHERE titulo LIKE ? OR corpo LIKE ? "

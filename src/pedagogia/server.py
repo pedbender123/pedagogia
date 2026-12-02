@@ -1,4 +1,4 @@
-"""Servidor MCP da memória do PedagogIA (v1.1).
+"""Servidor MCP da memória do PedagogIA (v1.2).
 
 Fala stdio. Encaixa em Claude Desktop, Cursor, Codex ou qualquer cliente MCP:
 o agente ganha uma memória que guarda o porquê e recupera o que importa.
