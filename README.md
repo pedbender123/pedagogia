@@ -198,5 +198,4 @@ hospedagem gerenciada), existe licença comercial separada.
 
 **Onde encontrar:** [site](https://pedagogia.site) ·
 [YouTube](https://www.youtube.com/@pedrorandon4355) ·
-[GitHub](https://github.com/pedbender123/pedagogia) ·
-[WhatsApp](https://wa.me/5511914389212)
+[GitHub](https://github.com/pedbender123/pedagogia)
